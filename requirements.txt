@@ -1,0 +1,18 @@
+# Data manipulation
+numpy
+pandas
+
+# Machine learning
+scikit-learn
+xgboost
+joblib
+
+# Visualization
+matplotlib
+seaborn
+
+# Dataset download
+ucimlrepo
+
+# VS Code notebook support
+ipykernel
