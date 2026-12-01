@@ -1,0 +1,241 @@
+# Imports and project paths
+from pathlib import Path
+import pandas as pd
+from sklearn.compose import ColumnTransformer
+from sklearn.impute import SimpleImputer
+from sklearn.pipeline import Pipeline
+from sklearn.preprocessing import OneHotEncoder, StandardScaler
+
+PROJECT_DIR = Path(__file__).resolve().parent.parent
+
+SPLIT_DIR = (
+    PROJECT_DIR
+    / "data"
+    / "processed"
+    / "splits"
+)
+
+# Define non-predictive columns
+TARGET = "readmitted_30d"
+
+DROP_COLUMNS = [
+    "encounter_id",
+    "patient_nbr",
+    "readmitted",
+]
+
+# Load train, validation, and test splits
+def load_splits():
+
+    train = pd.read_csv(
+        SPLIT_DIR / "train.csv",
+        low_memory=False,
+    )
+
+    validation = pd.read_csv(
+        SPLIT_DIR / "validation.csv",
+        low_memory=False,
+    )
+
+    test = pd.read_csv(
+        SPLIT_DIR / "test.csv",
+        low_memory=False,
+    )
+
+    print("--- Loaded splits ---")
+    print(f"Train: {train.shape}")
+    print(f"Validation: {validation.shape}")
+    print(f"Test: {test.shape}")
+
+    return train, validation, test
+
+# Separate predictors and target
+def separate_features_target(data):
+
+    X = data.drop(
+        columns=DROP_COLUMNS + [TARGET]
+    ).copy()
+
+    y = data[TARGET].copy()
+
+    return X, y
+
+# Identify categorical and numerical features
+CATEGORICAL_ID_COLUMNS = [
+    "admission_type_id",
+    "discharge_disposition_id",
+    "admission_source_id",
+]
+
+def identify_feature_types(X):
+
+    categorical_columns = (
+        X.select_dtypes(
+            include=["object", "str", "category"]
+        )
+        .columns
+        .tolist()
+    )
+
+    # Add categorical ID variables.
+    for column in CATEGORICAL_ID_COLUMNS:
+        if (
+            column in X.columns
+            and column not in categorical_columns
+        ):
+            categorical_columns.append(column)
+
+    numerical_columns = [
+        column
+        for column in X.columns
+        if column not in categorical_columns
+    ]
+
+    print("\n--- Feature types ---")
+    print(
+        f"Categorical features: "
+        f"{len(categorical_columns)}"
+    )
+    print(
+        f"Numerical features: "
+        f"{len(numerical_columns)}"
+    )
+
+    print("\nCategorical:")
+    print(categorical_columns)
+
+    print("\nNumerical:")
+    print(numerical_columns)
+
+    return categorical_columns, numerical_columns
+
+# Build preprocessing pipeline
+def build_preprocessor(
+    categorical_columns,
+    numerical_columns,
+):
+
+    numerical_pipeline = Pipeline(
+        steps=[
+            (
+                "imputer",
+                SimpleImputer(
+                    strategy="median"
+                ),
+            ),
+            (
+                "scaler",
+                StandardScaler(),
+            ),
+        ]
+    )
+
+    categorical_pipeline = Pipeline(
+        steps=[
+            (
+                "imputer",
+                SimpleImputer(
+                    strategy="constant",
+                    fill_value="Missing",
+                ),
+            ),
+            (
+                "encoder",
+                OneHotEncoder(
+                    handle_unknown="ignore",
+                ),
+            ),
+        ]
+    )
+
+    preprocessor = ColumnTransformer(
+        transformers=[
+            (
+                "numerical",
+                numerical_pipeline,
+                numerical_columns,
+            ),
+            (
+                "categorical",
+                categorical_pipeline,
+                categorical_columns,
+            ),
+        ]
+    )
+
+    return preprocessor
+
+# Test preprocessing pipeline
+def main():
+
+    train, validation, test = load_splits()
+
+    X_train, y_train = separate_features_target(
+        train
+    )
+
+    X_validation, y_validation = (
+        separate_features_target(validation)
+    )
+
+    X_test, y_test = separate_features_target(
+        test
+    )
+
+    categorical_columns, numerical_columns = (
+        identify_feature_types(X_train)
+    )
+
+    preprocessor = build_preprocessor(
+        categorical_columns,
+        numerical_columns,
+    )
+
+    print("\nFitting preprocessing pipeline...")
+
+    # Fit ONLY using training data.
+    preprocessor.fit(X_train)
+
+    print("Transforming datasets...")
+
+    X_train_processed = preprocessor.transform(
+        X_train
+    )
+
+    X_validation_processed = (
+        preprocessor.transform(X_validation)
+    )
+
+    X_test_processed = preprocessor.transform(
+        X_test
+    )
+
+    print("\n--- Processed feature shapes ---")
+
+    print(
+        "Training:",
+        X_train_processed.shape,
+    )
+
+    print(
+        "Validation:",
+        X_validation_processed.shape,
+    )
+
+    print(
+        "Test:",
+        X_test_processed.shape,
+    )
+
+    print("\nTarget shapes:")
+    print("Training:", y_train.shape)
+    print("Validation:", y_validation.shape)
+    print("Test:", y_test.shape)
+
+    print(
+        "\nPreprocessing completed successfully."
+    )
+
+
+if __name__ == "__main__":
+    main()
