@@ -13,6 +13,8 @@ from sklearn.metrics import (
     roc_auc_score,
 )
 from sklearn.pipeline import Pipeline
+from sklearn.ensemble import RandomForestClassifier
+from xgboost import XGBClassifier
 
 from preprocessing import (
     build_preprocessor,
@@ -152,6 +154,87 @@ def build_logistic_model(
 
     return model
 
+# Random forest pipeline
+def build_random_forest_model(
+    categorical_columns,
+    numerical_columns,
+):
+
+    preprocessor = build_preprocessor(
+        categorical_columns,
+        numerical_columns,
+    )
+
+    model = Pipeline(
+        steps=[
+            (
+                "preprocessor",
+                preprocessor,
+            ),
+            (
+                "classifier",
+                RandomForestClassifier(
+                    n_estimators=300,
+                    class_weight="balanced",
+                    random_state=42,
+                    n_jobs=-1,
+                ),
+            ),
+        ]
+    )
+
+    return model
+
+# Step 7: Gradient-boosted tree pipeline (XGBoost)
+def build_xgboost_model(
+    categorical_columns,
+    numerical_columns,
+    y_train,
+):
+
+    preprocessor = build_preprocessor(
+        categorical_columns,
+        numerical_columns,
+    )
+
+    # Give additional weight to the minority positive class.
+    negative_count = (y_train == 0).sum()
+    positive_count = (y_train == 1).sum()
+
+    scale_pos_weight = (
+        negative_count / positive_count
+    )
+
+    print(
+        f"\nXGBoost scale_pos_weight: "
+        f"{scale_pos_weight:.2f}"
+    )
+
+    model = Pipeline(
+        steps=[
+            (
+                "preprocessor",
+                preprocessor,
+            ),
+            (
+                "classifier",
+                XGBClassifier(
+                    n_estimators=300,
+                    max_depth=4,
+                    learning_rate=0.05,
+                    subsample=0.8,
+                    colsample_bytree=0.8,
+                    scale_pos_weight=scale_pos_weight,
+                    eval_metric="logloss",
+                    random_state=42,
+                    n_jobs=-1,
+                ),
+            ),
+        ]
+    )
+
+    return model
+
 # Train and evaluate baseline models
 def main():
 
@@ -212,6 +295,53 @@ def main():
 
     results.append(logistic_results)
 
+    # Random forest
+
+    print("\nTraining random forest...")
+
+    random_forest_model = build_random_forest_model(
+        categorical_columns,
+        numerical_columns,
+    )
+
+    random_forest_model.fit(
+        X_train,
+        y_train,
+    )
+
+    random_forest_results = evaluate_model(
+        "Random forest",
+        random_forest_model,
+        X_validation,
+        y_validation,
+    )
+
+    results.append(random_forest_results)
+
+    # XGBoost
+
+    print("\nTraining XGBoost...")
+
+    xgboost_model = build_xgboost_model(
+        categorical_columns,
+        numerical_columns,
+        y_train,
+    )
+
+    xgboost_model.fit(
+        X_train,
+        y_train,
+    )
+
+    xgboost_results = evaluate_model(
+        "XGBoost",
+        xgboost_model,
+        X_validation,
+        y_validation,
+    )
+
+    results.append(xgboost_results)
+
     # Comparison
 
     results_df = pd.DataFrame(results)
@@ -227,4 +357,3 @@ def main():
 
 if __name__ == "__main__":
     main()
-
