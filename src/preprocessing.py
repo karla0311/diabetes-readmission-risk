@@ -199,7 +199,7 @@ def engineer_features(X):
     for column in ["diag_1", "diag_2", "diag_3"]:
         if column in X.columns:
             X[column] = X[column].apply(get_category)
-    X.drop(columns=["weight"], inplace=True)
+    X = X.drop(columns=["weight"])
     return X
 
 # Test preprocessing pipeline
@@ -212,6 +212,10 @@ def main():
     )
     X_train = engineer_features(X_train)
     
+    X_train, y_train = separate_features_target(
+    train
+    )
+
     X_validation, y_validation = (
         separate_features_target(validation)
     )
@@ -219,6 +223,11 @@ def main():
     X_test, y_test = separate_features_target(
         test
     )
+
+    # Apply the exact same deterministic feature engineering to every partition
+    X_train = engineer_features(X_train)
+    X_validation = engineer_features(X_validation)
+    X_test = engineer_features(X_test)
 
     categorical_columns, numerical_columns = (
         identify_feature_types(X_train)
