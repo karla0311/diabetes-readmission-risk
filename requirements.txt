@@ -1,18 +1,21 @@
+# Python 3.14
+# macOS: XGBoost also needs OpenMP (brew install libomp)
+
 # Data manipulation
-numpy
-pandas
+numpy==2.5.5
+pandas==3.1.2
 
 # Machine learning
-scikit-learn
-xgboost
-joblib
+scikit-learn==1.9.1
+xgboost==3.4.1
+joblib==1.6.0
 
 # Visualization
-matplotlib
-seaborn
+matplotlib==3.11.2
+seaborn==0.13.2
 
 # Dataset download
-ucimlrepo
+ucimlrepo==0.0.7
 
 # VS Code notebook support
-ipykernel
+ipykernel==7.4.0
