@@ -65,6 +65,31 @@ Available features include patient demographics, admission information, diagnose
 
 * Verify that every feature would be available at the intended prediction time: hospital discharge.
 
+### Feature Availability at Discharge
+
+Predictions are made at hospital discharge, so every predictive feature must be known by the time the patient leaves. The model uses 46 features, grouped below.
+
+| Feature group | Columns | When it is known |
+| ------------- | ------- | ---------------- |
+| Demographics | `race`, `gender`, `age` | At registration |
+| Insurance | `payer_code` | At registration |
+| Admission details | `admission_type_id`, `admission_source_id` | At admission |
+| Admitting specialty | `medical_specialty` | At admission |
+| Prior utilization | `number_outpatient`, `number_emergency`, `number_inpatient` | Before admission (visits in the preceding year) |
+| Hospital stay | `time_in_hospital`, `num_lab_procedures`, `num_procedures`, `num_medications`, `number_diagnoses` | During the stay; final at discharge |
+| Diagnoses | `diag_1`, `diag_2`, `diag_3` (grouped into ICD-9 categories) | During the stay; final at discharge |
+| Lab results | `max_glu_serum`, `A1Cresult` | During the stay |
+| Medications | 23 diabetes medication columns (`metformin`, `insulin`, etc.), `change`, `diabetesMed` | During the stay; final at discharge |
+| Discharge disposition | `discharge_disposition_id` | At discharge |
+
+Excluded columns:
+
+* `encounter_id` and `patient_nbr`: identifiers, not patient characteristics. `patient_nbr` is used only to split the data by patient.
+* `readmitted` and `readmitted_30d`: the outcome being predicted, which is only known after discharge.
+* `weight`: approximately 97% missing.
+
+Limitation: in practice, final diagnosis coding is sometimes completed after the patient leaves. A deployed system would need to confirm that diagnoses are recorded in time to generate a prediction at discharge.
+
 ## Prediction Task
 
 The original three-class readmission label will be converted into a binary target:

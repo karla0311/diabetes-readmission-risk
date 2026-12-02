@@ -142,7 +142,8 @@ def build_preprocessor(
             (
                 "encoder",
                 OneHotEncoder(
-                    handle_unknown="ignore",
+                    handle_unknown="infrequent_if_exist",
+                    min_frequency=55,
                 ),
             ),
         ]
@@ -165,6 +166,42 @@ def build_preprocessor(
 
     return preprocessor
 
+
+def get_category(code):
+    if pd.isna(code):
+        return "Missing"
+    if code.startswith("V") or code.startswith("E"):
+        return "Other"
+    
+    value = float(code)
+    
+    if 390 <= value < 460 or 785 <= value < 786:
+        return "Circulatory"
+    elif 460 <= value < 520 or 786 <= value < 787:
+        return "Respiratory"
+    elif 520 <= value < 580 or 787 <= value < 788:
+        return "Digestive"
+    elif 250 <= value < 251:
+        return "Diabetes"
+    elif 800 <= value < 1000:
+        return "Injury"
+    elif 710 <= value < 740:
+        return "Musculoskeletal"
+    elif 580 <= value < 630 or 788 <= value < 789:
+        return "Genitourinary"
+    elif 140 <= value < 240:   
+        return "Neoplasms"
+    else:
+        return "Other"
+    
+def engineer_features(X):
+    X = X.copy() 
+    for column in ["diag_1", "diag_2", "diag_3"]:
+        if column in X.columns:
+            X[column] = X[column].apply(get_category)
+    X.drop(columns=["weight"], inplace=True)
+    return X
+
 # Test preprocessing pipeline
 def main():
 
@@ -173,7 +210,8 @@ def main():
     X_train, y_train = separate_features_target(
         train
     )
-
+    X_train = engineer_features(X_train)
+    
     X_validation, y_validation = (
         separate_features_target(validation)
     )

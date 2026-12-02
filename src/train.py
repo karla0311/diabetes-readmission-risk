@@ -1,27 +1,23 @@
 # Imports
 from pathlib import Path
+import joblib
 import pandas as pd
-import matplotlib.pyplot as plt
-
-from sklearn.calibration import calibration_curve
-from sklearn.metrics import brier_score_loss
 
 from sklearn.dummy import DummyClassifier
-from sklearn.linear_model import LogisticRegression
-from sklearn.metrics import (
-    accuracy_score,
-    average_precision_score,
-    confusion_matrix,
-    precision_score,
-    recall_score,
-    roc_auc_score,
-)
-from sklearn.pipeline import Pipeline
 from sklearn.ensemble import RandomForestClassifier
+from sklearn.linear_model import LogisticRegression
+from sklearn.pipeline import Pipeline
 from xgboost import XGBClassifier
 
+from evaluation import (
+    calibration_metrics,
+    capacity_metrics,
+    classification_metrics,
+    plot_calibration,
+)
 from preprocessing import (
     build_preprocessor,
+    engineer_features,
     identify_feature_types,
     separate_features_target,
 )
@@ -40,9 +36,9 @@ OUTPUT_DIR = (
     / "outputs"
 )
 
-OUTPUT_DIR.mkdir(
-    parents=True,
-    exist_ok=True,
+MODEL_DIR = (
+    PROJECT_DIR
+    / "models"
 )
 
 # Load training and validation data
@@ -63,251 +59,6 @@ def load_data():
     print(f"Validation encounters: {len(validation):,}")
 
     return train, validation
-
-# Model evaluation
-def evaluate_model(name, model, X, y):
-
-    predictions = model.predict(X)
-
-    probabilities = model.predict_proba(X)[:, 1]
-
-    accuracy = accuracy_score(
-        y,
-        predictions,
-    )
-
-    precision = precision_score(
-        y,
-        predictions,
-        zero_division=0,
-    )
-
-    recall = recall_score(
-        y,
-        predictions,
-        zero_division=0,
-    )
-
-    pr_auc = average_precision_score(
-        y,
-        probabilities,
-    )
-
-    roc_auc = roc_auc_score(
-        y,
-        probabilities,
-    )
-
-    matrix = confusion_matrix(
-        y,
-        predictions,
-    )
-
-    print(f"\n--- {name} ---")
-
-    print(f"Accuracy:  {accuracy:.4f}")
-    print(f"Precision: {precision:.4f}")
-    print(f"Recall:    {recall:.4f}")
-    print(f"PR-AUC/AP: {pr_auc:.4f}")
-    print(f"ROC-AUC:   {roc_auc:.4f}")
-
-    print("\nConfusion matrix:")
-    print(matrix)
-
-    return {
-        "model": name,
-        "accuracy": accuracy,
-        "precision": precision,
-        "recall": recall,
-        "pr_auc": pr_auc,
-        "roc_auc": roc_auc,
-    }
-
-# Capacity-based evaluation
-def evaluate_capacity(name, model, X, y):
-    """
-    Evaluate how many actual 30-day readmissions are captured
-    when follow-up is limited to the highest-risk encounters.
-    """
-
-    probabilities = model.predict_proba(X)[:, 1]
-
-    ranking = pd.DataFrame({
-        "actual": y.to_numpy(),
-        "risk": probabilities,
-    })
-
-    # Highest predicted risk first.
-    ranking = ranking.sort_values(
-        "risk",
-        ascending=False,
-    ).reset_index(drop=True)
-
-    total_readmissions = ranking["actual"].sum()
-
-    print(f"\n--- {name}: Capacity analysis ---")
-    print(
-        f"Total observed 30-day readmissions: "
-        f"{total_readmissions:,}"
-    )
-
-    results = {}
-
-    for capacity in [0.10, 0.20]:
-
-        number_selected = int(
-            len(ranking) * capacity
-        )
-
-        selected = ranking.iloc[
-            :number_selected
-        ]
-
-        captured = selected["actual"].sum()
-
-        capture_rate = (
-            captured / total_readmissions
-        )
-
-        lift = (
-            capture_rate / capacity
-        )
-
-        precision_at_capacity = (
-            captured / number_selected
-        )
-
-        label = int(capacity * 100)
-
-        print(f"\nTop {label}%:")
-        print(
-            f"Encounters selected: "
-            f"{number_selected:,}"
-        )
-        print(
-            f"Readmissions captured: "
-            f"{captured:,}"
-        )
-        print(
-            f"Capture rate: "
-            f"{capture_rate:.2%}"
-        )
-        print(
-            f"Precision: "
-            f"{precision_at_capacity:.2%}"
-        )
-        print(
-            f"Lift over random: "
-            f"{lift:.2f}x"
-        )
-
-        results[f"capture_{label}"] = (
-            capture_rate
-        )
-
-        results[f"lift_{label}"] = lift
-
-    return results
-
-# ============================================================
-# Probability calibration evaluation
-# ============================================================
-
-def evaluate_calibration(name, model, X, y):
-    """
-    Evaluate whether predicted probabilities correspond
-    reasonably well to observed 30-day readmission rates.
-    """
-
-    probabilities = model.predict_proba(X)[:, 1]
-
-    brier = brier_score_loss(
-        y,
-        probabilities,
-    )
-
-    fraction_positive, mean_predicted = (
-        calibration_curve(
-            y,
-            probabilities,
-            n_bins=10,
-            strategy="quantile",
-        )
-    )
-
-    print(f"\n--- {name}: Calibration ---")
-    print(f"Brier score: {brier:.4f}")
-
-    return {
-        "name": name,
-        "brier": brier,
-        "mean_predicted": mean_predicted,
-        "fraction_positive": fraction_positive,
-    }
-
-# ============================================================
-# Calibration plot
-# ============================================================
-
-def plot_calibration(calibration_results):
-
-    plt.figure(figsize=(8, 6))
-
-    # Perfect calibration reference.
-    plt.plot(
-        [0, 1],
-        [0, 1],
-        linestyle="--",
-        label="Perfect calibration",
-    )
-
-    for result in calibration_results:
-
-        plt.plot(
-            result["mean_predicted"],
-            result["fraction_positive"],
-            marker="o",
-            label=result["name"],
-        )
-
-    plt.xlabel("Mean predicted probability")
-    plt.ylabel("Observed readmission rate")
-    plt.title("Validation Set Calibration")
-    plt.legend()
-    plt.grid(alpha=0.3)
-    plt.tight_layout()
-
-    plot_path = (
-        OUTPUT_DIR
-        / "validation_calibration.png"
-    )
-
-    plt.savefig(
-        plot_path,
-        dpi=300,
-    )
-
-    plt.close()
-
-    print(
-        "\nCalibration plot saved to:",
-        plot_path,
-    )
-
-# Majority-class baseline
-def train_dummy_model(X_train, y_train):
-
-    model = DummyClassifier(
-        strategy="most_frequent"
-    )
-
-    model.fit(
-        X_train,
-        y_train,
-    )
-
-    return model
-
 
 # Logistic regression pipeline
 def build_logistic_model(
@@ -420,183 +171,137 @@ def build_xgboost_model(
 
     return model
 
-# Train and evaluate baseline models
+# Save a fitted model
+def save_model(model, name):
+
+    MODEL_DIR.mkdir(
+        parents=True,
+        exist_ok=True,
+    )
+
+    # "Random forest" -> "random_forest.joblib"
+    slug = name.lower().replace(" ", "_").replace("-", "_")
+
+    path = MODEL_DIR / f"{slug}.joblib"
+
+    joblib.dump(model, path)
+
+    print(f"Saved model to: {path}")
+
+    return path
+
+# Train, evaluate, and save all models
 def main():
+
+    OUTPUT_DIR.mkdir(
+        parents=True,
+        exist_ok=True,
+    )
 
     train, validation = load_data()
 
-    X_train, y_train = separate_features_target(
-        train
-    )
-
+    X_train, y_train = separate_features_target(train)
     X_validation, y_validation = (
         separate_features_target(validation)
     )
 
+    X_train = engineer_features(X_train)
+    X_validation = engineer_features(X_validation)
+    
     categorical_columns, numerical_columns = (
         identify_feature_types(X_train)
     )
 
+    # Unfitted models, in training order.
+    models = {
+        "Majority-class baseline": DummyClassifier(
+            strategy="most_frequent"
+        ),
+        "Logistic regression": build_logistic_model(
+            categorical_columns,
+            numerical_columns,
+        ),
+        "Random forest": build_random_forest_model(
+            categorical_columns,
+            numerical_columns,
+        ),
+        "XGBoost": build_xgboost_model(
+            categorical_columns,
+            numerical_columns,
+            y_train,
+        ),
+    }
+
+    # The baseline predicts the same value for everyone,
+    # so ranking and calibration are not meaningful for it.
+    BASELINE = "Majority-class baseline"
+
     results = []
+    calibration_results = []
 
-    # Majority-class baseline
+    for name, model in models.items():
 
-    print("\nTraining majority-class baseline...")
+        print("\n========================================")
+        print(f"{name.upper()}")
+        print("========================================")
 
-    dummy_model = train_dummy_model(
-        X_train,
-        y_train,
+        print(f"\nTraining {name}...")
+
+        model.fit(
+            X_train,
+            y_train,
+        )
+
+        save_model(model, name)
+
+        # Predict once and reuse for every metric.
+        y_prob = model.predict_proba(X_validation)[:, 1]
+
+        row = classification_metrics(
+            name,
+            y_validation,
+            y_prob,
+        )
+
+        if name != BASELINE:
+
+            row.update(
+                capacity_metrics(
+                    name,
+                    y_validation,
+                    y_prob,
+                )
+            )
+
+            calibration = calibration_metrics(
+                name,
+                y_validation,
+                y_prob,
+            )
+
+            row["brier"] = calibration["brier"]
+
+            calibration_results.append(calibration)
+
+        results.append(row)
+
+    plot_calibration(
+        calibration_results,
+        OUTPUT_DIR / "validation_calibration.png",
+        title="Validation Set Calibration",
     )
-
-    dummy_results = evaluate_model(
-        "Majority-class baseline",
-        dummy_model,
-        X_validation,
-        y_validation,
-    )
-
-    results.append(dummy_results)
-
-    # Logistic regression
-
-    print("\nTraining logistic regression...")
-
-    logistic_model = build_logistic_model(
-        categorical_columns,
-        numerical_columns,
-    )
-
-    logistic_model.fit(
-        X_train,
-        y_train,
-    )
-
-    logistic_results = evaluate_model(
-        "Logistic regression",
-        logistic_model,
-        X_validation,
-        y_validation,
-    )
-
-    results.append(logistic_results)
-
-    # Random forest
-
-    print("\nTraining random forest...")
-
-    random_forest_model = build_random_forest_model(
-        categorical_columns,
-        numerical_columns,
-    )
-
-    random_forest_model.fit(
-        X_train,
-        y_train,
-    )
-
-    random_forest_results = evaluate_model(
-        "Random forest",
-        random_forest_model,
-        X_validation,
-        y_validation,
-    )
-
-    results.append(random_forest_results)
-
-    # XGBoost
-
-    print("\nTraining XGBoost...")
-
-    xgboost_model = build_xgboost_model(
-        categorical_columns,
-        numerical_columns,
-        y_train,
-    )
-
-    xgboost_model.fit(
-        X_train,
-        y_train,
-    )
-
-    xgboost_results = evaluate_model(
-        "XGBoost",
-        xgboost_model,
-        X_validation,
-        y_validation,
-    )
-
-    results.append(xgboost_results)
-
-    # Capacity-based ranking evaluation
-
-    print("\n========================================")
-    print("CAPACITY-BASED EVALUATION")
-    print("========================================")
-
-    logistic_capacity = evaluate_capacity(
-        "Logistic regression",
-        logistic_model,
-        X_validation,
-        y_validation,
-    )
-
-    random_forest_capacity = evaluate_capacity(
-        "Random forest",
-        random_forest_model,
-        X_validation,
-        y_validation,
-    )
-
-    xgboost_capacity = evaluate_capacity(
-        "XGBoost",
-        xgboost_model,
-        X_validation,
-        y_validation,
-    )
-
-    # Probability calibration
-    print("\n========================================")
-    print("PROBABILITY CALIBRATION")
-    print("========================================")
-
-    logistic_calibration = evaluate_calibration(
-        "Logistic regression",
-        logistic_model,
-        X_validation,
-        y_validation,
-    )
-
-    random_forest_calibration = evaluate_calibration(
-        "Random forest",
-        random_forest_model,
-        X_validation,
-        y_validation,
-    )
-
-    xgboost_calibration = evaluate_calibration(
-        "XGBoost",
-        xgboost_model,
-        X_validation,
-        y_validation,
-    )
-
-    plot_calibration([
-        logistic_calibration,
-        random_forest_calibration,
-        xgboost_calibration,
-    ])
 
     # Comparison
+    results_df = pd.DataFrame(results).set_index("model")
 
-    results_df = pd.DataFrame(results)
+    metrics_path = OUTPUT_DIR / "validation_metrics.csv"
+
+    results_df.to_csv(metrics_path)
 
     print("\n--- Model comparison ---")
+    print(results_df.round(4).to_string())
 
-    print(
-        results_df
-        .set_index("model")
-        .round(4)
-    )
+    print(f"\nSaved metrics to: {metrics_path}")
 
 
 if __name__ == "__main__":
