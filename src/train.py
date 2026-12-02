@@ -109,6 +109,92 @@ def evaluate_model(name, model, X, y):
         "roc_auc": roc_auc,
     }
 
+# Capacity-based evaluation
+def evaluate_capacity(name, model, X, y):
+    """
+    Evaluate how many actual 30-day readmissions are captured
+    when follow-up is limited to the highest-risk encounters.
+    """
+
+    probabilities = model.predict_proba(X)[:, 1]
+
+    ranking = pd.DataFrame({
+        "actual": y.to_numpy(),
+        "risk": probabilities,
+    })
+
+    # Highest predicted risk first.
+    ranking = ranking.sort_values(
+        "risk",
+        ascending=False,
+    ).reset_index(drop=True)
+
+    total_readmissions = ranking["actual"].sum()
+
+    print(f"\n--- {name}: Capacity analysis ---")
+    print(
+        f"Total observed 30-day readmissions: "
+        f"{total_readmissions:,}"
+    )
+
+    results = {}
+
+    for capacity in [0.10, 0.20]:
+
+        number_selected = int(
+            len(ranking) * capacity
+        )
+
+        selected = ranking.iloc[
+            :number_selected
+        ]
+
+        captured = selected["actual"].sum()
+
+        capture_rate = (
+            captured / total_readmissions
+        )
+
+        lift = (
+            capture_rate / capacity
+        )
+
+        precision_at_capacity = (
+            captured / number_selected
+        )
+
+        label = int(capacity * 100)
+
+        print(f"\nTop {label}%:")
+        print(
+            f"Encounters selected: "
+            f"{number_selected:,}"
+        )
+        print(
+            f"Readmissions captured: "
+            f"{captured:,}"
+        )
+        print(
+            f"Capture rate: "
+            f"{capture_rate:.2%}"
+        )
+        print(
+            f"Precision: "
+            f"{precision_at_capacity:.2%}"
+        )
+        print(
+            f"Lift over random: "
+            f"{lift:.2f}x"
+        )
+
+        results[f"capture_{label}"] = (
+            capture_rate
+        )
+
+        results[f"lift_{label}"] = lift
+
+    return results
+
 # Majority-class baseline
 def train_dummy_model(X_train, y_train):
 
@@ -185,7 +271,7 @@ def build_random_forest_model(
 
     return model
 
-# Step 7: Gradient-boosted tree pipeline (XGBoost)
+# Gradient-boosted tree pipeline (XGBoost)
 def build_xgboost_model(
     categorical_columns,
     numerical_columns,
@@ -341,6 +427,33 @@ def main():
     )
 
     results.append(xgboost_results)
+
+    # Capacity-based ranking evaluation
+
+    print("\n========================================")
+    print("CAPACITY-BASED EVALUATION")
+    print("========================================")
+
+    logistic_capacity = evaluate_capacity(
+        "Logistic regression",
+        logistic_model,
+        X_validation,
+        y_validation,
+    )
+
+    random_forest_capacity = evaluate_capacity(
+        "Random forest",
+        random_forest_model,
+        X_validation,
+        y_validation,
+    )
+
+    xgboost_capacity = evaluate_capacity(
+        "XGBoost",
+        xgboost_model,
+        X_validation,
+        y_validation,
+    )
 
     # Comparison
 
