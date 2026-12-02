@@ -1,6 +1,10 @@
 # Imports
 from pathlib import Path
 import pandas as pd
+import matplotlib.pyplot as plt
+
+from sklearn.calibration import calibration_curve
+from sklearn.metrics import brier_score_loss
 
 from sklearn.dummy import DummyClassifier
 from sklearn.linear_model import LogisticRegression
@@ -29,6 +33,16 @@ SPLIT_DIR = (
     / "data"
     / "processed"
     / "splits"
+)
+
+OUTPUT_DIR = (
+    PROJECT_DIR
+    / "outputs"
+)
+
+OUTPUT_DIR.mkdir(
+    parents=True,
+    exist_ok=True,
 )
 
 # Load training and validation data
@@ -194,6 +208,91 @@ def evaluate_capacity(name, model, X, y):
         results[f"lift_{label}"] = lift
 
     return results
+
+# ============================================================
+# Probability calibration evaluation
+# ============================================================
+
+def evaluate_calibration(name, model, X, y):
+    """
+    Evaluate whether predicted probabilities correspond
+    reasonably well to observed 30-day readmission rates.
+    """
+
+    probabilities = model.predict_proba(X)[:, 1]
+
+    brier = brier_score_loss(
+        y,
+        probabilities,
+    )
+
+    fraction_positive, mean_predicted = (
+        calibration_curve(
+            y,
+            probabilities,
+            n_bins=10,
+            strategy="quantile",
+        )
+    )
+
+    print(f"\n--- {name}: Calibration ---")
+    print(f"Brier score: {brier:.4f}")
+
+    return {
+        "name": name,
+        "brier": brier,
+        "mean_predicted": mean_predicted,
+        "fraction_positive": fraction_positive,
+    }
+
+# ============================================================
+# Calibration plot
+# ============================================================
+
+def plot_calibration(calibration_results):
+
+    plt.figure(figsize=(8, 6))
+
+    # Perfect calibration reference.
+    plt.plot(
+        [0, 1],
+        [0, 1],
+        linestyle="--",
+        label="Perfect calibration",
+    )
+
+    for result in calibration_results:
+
+        plt.plot(
+            result["mean_predicted"],
+            result["fraction_positive"],
+            marker="o",
+            label=result["name"],
+        )
+
+    plt.xlabel("Mean predicted probability")
+    plt.ylabel("Observed readmission rate")
+    plt.title("Validation Set Calibration")
+    plt.legend()
+    plt.grid(alpha=0.3)
+    plt.tight_layout()
+
+    plot_path = (
+        OUTPUT_DIR
+        / "validation_calibration.png"
+    )
+
+    plt.savefig(
+        plot_path,
+        dpi=300,
+    )
+
+    plt.close()
+
+    print(
+        "\nCalibration plot saved to:",
+        plot_path,
+    )
 
 # Majority-class baseline
 def train_dummy_model(X_train, y_train):
@@ -454,6 +553,38 @@ def main():
         X_validation,
         y_validation,
     )
+
+    # Probability calibration
+    print("\n========================================")
+    print("PROBABILITY CALIBRATION")
+    print("========================================")
+
+    logistic_calibration = evaluate_calibration(
+        "Logistic regression",
+        logistic_model,
+        X_validation,
+        y_validation,
+    )
+
+    random_forest_calibration = evaluate_calibration(
+        "Random forest",
+        random_forest_model,
+        X_validation,
+        y_validation,
+    )
+
+    xgboost_calibration = evaluate_calibration(
+        "XGBoost",
+        xgboost_model,
+        X_validation,
+        y_validation,
+    )
+
+    plot_calibration([
+        logistic_calibration,
+        random_forest_calibration,
+        xgboost_calibration,
+    ])
 
     # Comparison
 
