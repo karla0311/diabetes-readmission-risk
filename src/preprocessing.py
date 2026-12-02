@@ -206,11 +206,6 @@ def engineer_features(X):
 def main():
 
     train, validation, test = load_splits()
-
-    X_train, y_train = separate_features_target(
-        train
-    )
-    X_train = engineer_features(X_train)
     
     X_train, y_train = separate_features_target(
     train

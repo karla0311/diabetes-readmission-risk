@@ -1,4 +1,4 @@
-# Python 3.14
+# Developed and tested with Python 3.12
 # macOS: XGBoost also needs OpenMP (brew install libomp)
 
 # Data manipulation
