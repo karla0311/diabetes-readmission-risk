@@ -19,6 +19,8 @@ from preprocessing import (
     separate_features_target,
 )
 
+from risk_tiers import load_cutoffs
+
 # Project paths and settings
 PROJECT_DIR = Path(__file__).resolve().parent.parent
 
@@ -33,7 +35,7 @@ TEST_DATA_PATH = (
 MODEL_PATH = (
     PROJECT_DIR
     / "models"
-    / "xgboost.joblib"
+    / "xgboost_calibrated.joblib"
 )
 
 OUTPUT_DIR = (
@@ -45,7 +47,8 @@ RANDOM_STATE = 42
 
 N_BOOTSTRAPS = 1000
 
-CLASSIFICATION_THRESHOLD = 0.5
+# Top-20% cutoff chosen on validation by risk_tiers.py
+CLASSIFICATION_THRESHOLD = load_cutoffs()["medium"]
 
 CAPACITY = 0.20
 

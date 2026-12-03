@@ -22,6 +22,8 @@ from evaluation import (
     plot_calibration,
 )
 
+from risk_tiers import load_cutoffs
+
 # Project paths
 PROJECT_DIR = Path(__file__).resolve().parent.parent
 
@@ -36,7 +38,7 @@ TEST_DATA_PATH = (
 MODEL_PATH = (
     PROJECT_DIR
     / "models"
-    / "xgboost.joblib"
+    / "xgboost_calibrated.joblib"
 )
 
 OUTPUT_DIR = (
@@ -178,7 +180,7 @@ def generate_predictions(data):
     if not MODEL_PATH.exists():
         raise FileNotFoundError(
             f"Model not found: {MODEL_PATH}\n"
-            "Run src/train.py before sensitivity analysis."
+            "Run src/train.py and src/calibrate.py before sensitivity analysis."
         )
 
     model = joblib.load(
@@ -215,7 +217,8 @@ def evaluate_sensitivity(
             "XGBoost - first recorded encounter",
             y,
             probabilities,
-            threshold=0.5,
+            # Top-20% cutoff chosen on validation
+            threshold=load_cutoffs()["medium"],
         )
     )
 

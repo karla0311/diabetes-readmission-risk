@@ -1,4 +1,5 @@
-# This evaluates the XGBoost model selected using the validation set (does NOT retrain or tune the model)
+# This evaluates the calibrated XGBoost model selected using the validation set (does NOT retrain or tune the model)
+# The decision threshold and risk-tier cutoffs are the ones chosen on validation by risk_tiers.py
 
 # Imports
 from pathlib import Path
@@ -18,6 +19,12 @@ from evaluation import (
     plot_calibration,
 )
 
+from risk_tiers import (
+    assign_tiers,
+    load_cutoffs,
+    summarize_tiers,
+)
+
 # Project paths
 PROJECT_DIR = Path(__file__).resolve().parent.parent
 
@@ -31,7 +38,7 @@ SPLIT_DIR = (
 MODEL_PATH = (
     PROJECT_DIR
     / "models"
-    / "xgboost.joblib"
+    / "xgboost_calibrated.joblib"
 )
 
 OUTPUT_DIR = (
@@ -83,16 +90,18 @@ def load_test_data():
 # Load selected model
 def load_model():
     """
-    Load the XGBoost pipeline selected using validation data.
+    Load the calibrated XGBoost model selected using
+    validation data.
 
-    The saved pipeline already contains the fitted
-    preprocessing steps and trained XGBoost classifier.
+    The saved model wraps the trained XGBoost pipeline (fitted
+    preprocessing + classifier) with a sigmoid calibration
+    layer fitted on validation data.
     """
 
     if not MODEL_PATH.exists():
         raise FileNotFoundError(
             f"Model not found: {MODEL_PATH}\n"
-            "Run src/train.py before final evaluation."
+            "Run src/train.py and src/calibrate.py before final evaluation."
         )
 
     model = joblib.load(
@@ -179,6 +188,15 @@ def main():
 
     model = load_model()
 
+    # Cutoffs chosen on validation (not recomputed on test)
+    cutoffs = load_cutoffs()
+
+    print(
+        f"\nRisk cutoffs from validation: "
+        f"High >= {cutoffs['high']:.3f}, "
+        f"Medium >= {cutoffs['medium']:.3f}"
+    )
+
     # Generate test-set probabilities
 
     print(
@@ -201,7 +219,8 @@ def main():
             "XGBoost",
             y_test,
             probabilities,
-            threshold=0.5,
+            # Flag High + Medium tiers (top-20% cutoff from validation)
+            threshold=cutoffs["medium"],
         )
     )
 
@@ -218,6 +237,38 @@ def main():
             probabilities,
             capacities=(0.10, 0.20),
         )
+    )
+
+    # Risk tiers using the validation cutoffs
+
+    print("\n========================================")
+    print("FINAL RISK TIERS")
+    print("========================================")
+
+    tiers = assign_tiers(
+        probabilities,
+        cutoffs["high"],
+        cutoffs["medium"],
+    )
+
+    tier_summary = summarize_tiers(
+        tiers,
+        y_test,
+        probabilities,
+    )
+
+    print(tier_summary.round(3).to_string())
+
+    tier_path = (
+        OUTPUT_DIR
+        / "test_risk_tiers.csv"
+    )
+
+    tier_summary.to_csv(tier_path)
+
+    print(
+        "\nTest risk tiers saved to:",
+        tier_path,
     )
 
     # Probability calibration

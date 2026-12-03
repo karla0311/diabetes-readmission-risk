@@ -14,6 +14,8 @@ from evaluation import (
     classification_metrics,
 )
 
+from risk_tiers import load_cutoffs
+
 
 PROJECT_DIR = Path(__file__).resolve().parent.parent
 
@@ -28,7 +30,7 @@ TEST_DATA_PATH = (
 MODEL_PATH = (
     PROJECT_DIR
     / "models"
-    / "xgboost.joblib"
+    / "xgboost_calibrated.joblib"
 )
 
 OUTPUT_DIR = (
@@ -44,6 +46,10 @@ def evaluate_subgroups(
 ):
 
     results = []
+
+    # Flag patients at or above the top-20% cutoff chosen on
+    # validation (the same rule used for the full test set).
+    threshold = load_cutoffs()["medium"]
 
     print("\n========================================")
     print(f"SUBGROUP ANALYSIS: {group_column.upper()}")
@@ -97,7 +103,7 @@ def evaluate_subgroups(
             f"{group_column}={group}",
             y_group,
             group_probabilities,
-            threshold=0.5,
+            threshold=threshold,
             verbose=False,
         )
 
