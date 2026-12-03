@@ -80,6 +80,7 @@ def build_logistic_model(
             (
                 "classifier",
                 LogisticRegression(
+                    C=0.04335281794951567,
                     max_iter=1000,
                     class_weight="balanced",
                     random_state=42,
@@ -110,6 +111,9 @@ def build_random_forest_model(
             (
                 "classifier",
                 RandomForestClassifier(
+                    min_samples_leaf=20,
+                    max_features=0.5,
+                    max_depth=15,
                     n_estimators=300,
                     class_weight="balanced",
                     random_state=42,
@@ -155,11 +159,12 @@ def build_xgboost_model(
             (
                 "classifier",
                 XGBClassifier(
-                    n_estimators=300,
-                    max_depth=4,
-                    learning_rate=0.05,
-                    subsample=0.8,
-                    colsample_bytree=0.8,
+                    min_child_weight=15,
+                    n_estimators=554,
+                    subsample=0.8439986631130484,
+                    max_depth=5,
+                    learning_rate=0.021930986997479973,
+                    colsample_bytree=0.6063865008880857,
                     scale_pos_weight=scale_pos_weight,
                     eval_metric="logloss",
                     random_state=42,
