@@ -235,7 +235,9 @@ def main():
             "XGBoost",
             y_test,
             probabilities,
-            capacities=(0.10, 0.20),
+            # 10% and 20% are the planned capacities; 30–50% are
+            # reported only to show the capacity trade-off
+            capacities=(0.10, 0.20, 0.30, 0.40, 0.50),
         )
     )
 
